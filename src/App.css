@@ -1,0 +1,10 @@
+.main__title {
+  margin: 0;
+  color: var(--red-light);
+}
+
+.main {
+  margin-left: var(--tab-width);
+  min-height: 100vh;
+  padding: 2rem;
+}

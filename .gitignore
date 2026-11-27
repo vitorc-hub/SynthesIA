@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.DS_Store
+.env
+.last-page.json
+.synthesia-data.json
+uploads

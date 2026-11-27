@@ -1,0 +1,342 @@
+.profile-page {
+  max-width: 960px;
+}
+
+.profile-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+
+.profile-header__sub {
+  margin: 0.3rem 0 0;
+  color: #a3a3a3;
+  font-size: 0.95rem;
+}
+
+.profile-logout {
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  background: rgba(255, 107, 107, 0.1);
+  color: var(--red-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.profile-logout:hover {
+  background: rgba(255, 107, 107, 0.22);
+}
+
+.profile-grid {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.profile-card {
+  background: rgba(14, 14, 16, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 1.75rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.profile-card--dev {
+  border-color: rgba(255, 107, 107, 0.35);
+}
+
+.profile-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.profile-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--red-soft), var(--red-light));
+  color: #1a0505;
+  font-size: 2rem;
+  font-weight: 800;
+  border: 2px solid var(--red-light);
+  flex: none;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-identity__name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.profile-identity__name-row h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.profile-identity__username {
+  margin: 0.2rem 0 0.75rem;
+  color: #9ca3af;
+  font-size: 0.9rem;
+}
+
+.profile-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4d4;
+}
+
+.profile-badge.is-dev {
+  background: rgba(255, 107, 107, 0.2);
+  color: var(--red-light);
+  border: 1px solid rgba(255, 107, 107, 0.45);
+}
+
+.profile-photo-actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: #d4d4d4;
+}
+
+.profile-field input,
+.profile-field textarea {
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: #141416;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.profile-field input:focus,
+.profile-field textarea:focus {
+  outline: none;
+  border-color: var(--red-light);
+}
+
+.profile-msg {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.profile-msg.is-error {
+  background: rgba(255, 107, 107, 0.14);
+  border: 1px solid rgba(255, 107, 107, 0.4);
+  color: #ffb4b4;
+}
+
+.profile-msg.is-ok {
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: #bbf7d0;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s, background 0.15s;
+}
+
+.btn-primary {
+  align-self: flex-start;
+  border: none;
+  background: linear-gradient(135deg, var(--red-light), #e05252);
+  color: #160404;
+}
+
+.btn-secondary {
+  border: 1px solid rgba(255, 107, 107, 0.4);
+  background: rgba(255, 107, 107, 0.12);
+  color: var(--red-soft);
+}
+
+.btn-ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #a3a3a3;
+}
+
+.btn-ghost:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dev-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dev-title-row h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--red-light);
+}
+
+.dev-desc {
+  margin: 0.4rem 0 1.25rem;
+  color: #a3a3a3;
+  font-size: 0.9rem;
+}
+
+.dev-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.5rem;
+}
+
+.dev-meta > div {
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.dev-meta span {
+  font-size: 0.78rem;
+  color: #9ca3af;
+}
+
+.dev-collabs h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.dev-collabs__list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dev-collabs__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dev-collabs__form {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.dev-collabs__form input {
+  flex: 1;
+  min-width: 200px;
+  padding: 0.6rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: #141416;
+  color: var(--text);
+  font: inherit;
+}
+
+.dev-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
+}
+
+.dev-upload select {
+  padding: 0.6rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: #141416;
+  color: var(--text);
+  font: inherit;
+}
+
+.dev-upload .profile-msg {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dev-meta strong {
+  overflow-wrap: anywhere;
+}
+
+.dev-password {
+  margin-bottom: 1.5rem;
+}
+
+.dev-password h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.dev-password__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.dev-password__row input {
+  flex: 1;
+  min-width: 160px;
+  padding: 0.6rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: #141416;
+  color: var(--text);
+  font: inherit;
+}
+
+.dev-password .profile-msg {
+  margin-top: 0.6rem;
+}
