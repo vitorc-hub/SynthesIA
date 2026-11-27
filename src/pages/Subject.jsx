@@ -6,7 +6,10 @@ import {
   Award,
   Binary,
   BookOpen,
+  Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Compass,
   FileText,
@@ -26,7 +29,14 @@ import {
   Zap,
 } from 'lucide-react'
 import MathText from '../components/MathText.jsx'
-import { getQuestions, getSubjects, getSubjectTopics, updateSubject } from '../services/api.js'
+import {
+  getQuestions,
+  getQuizStats,
+  getSubjects,
+  getSubjectTopics,
+  recordQuizAttempt,
+  updateSubject,
+} from '../services/api.js'
 import { resizeImageToDataUrl } from '../utils/image.js'
 import './Subject.css'
 
@@ -37,7 +47,7 @@ const LEVELS = [
   { id: 'todas', label: 'Todas', Icon: Layers },
 ]
 
-const COUNTS = [5, 10, 30]
+const COUNTS = [5, 10, 30, 50]
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
 
 function getSubjectIcon(id, name = '') {
@@ -74,11 +84,140 @@ function QuestionTable({ table }) {
   )
 }
 
+const TAG_RE = /^(P\d+|C|F|De|Para):\s+(.*)$/
+const ROMAN_RE = /^(\(I{1,3}\))\s+(.*)$/
+const LABEL_RE = /^(Premissas|Conclusão|Fórmula|Ramo|Frase):$/
+
+// Mostra o enunciado em linhas organizadas: rótulos, premissas numeradas e texto solto.
+function QuestionText({ text }) {
+  const lines = String(text || '').split('\n')
+  return (
+    <div className="qtext">
+      {lines.map((line, i) => {
+        if (!line.trim()) return <div key={i} className="qtext__gap" />
+        if (LABEL_RE.test(line)) {
+          return (
+            <div key={i} className="qtext__label">
+              {line.slice(0, -1)}
+            </div>
+          )
+        }
+        const m = line.match(TAG_RE) || line.match(ROMAN_RE)
+        if (m) {
+          return (
+            <div key={i} className="qtext__row">
+              <span className="qtext__tag">{m[1].replace(/^\((.*)\)$/, '$1')}</span>
+              <span className="qtext__line">
+                <MathText text={m[2]} />
+              </span>
+            </div>
+          )
+        }
+        return (
+          <div key={i} className="qtext__plain">
+            <MathText text={line} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// Alternativas com 2 linhas: a primeira vira título (ex.: VÁLIDO), o resto é o motivo.
+function OptionText({ text }) {
+  if (typeof text === 'string' && text.includes('\n')) {
+    const [head, ...rest] = text.split('\n')
+    return (
+      <span className="opt">
+        <span className="opt__head">
+          <MathText text={head} />
+        </span>
+        <span className="opt__body">
+          <MathText text={rest.join('\n')} />
+        </span>
+      </span>
+    )
+  }
+  return <MathText text={text} />
+}
+
+function TopicVisual({ name, isAll }) {
+  const key = (name || '').toLowerCase()
+  if (isAll) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <rect x="8" y="10" width="28" height="20" rx="5" fill="rgba(255,107,107,0.18)" stroke="#ff8a8a" strokeWidth="2" />
+        <rect x="52" y="10" width="28" height="20" rx="5" fill="rgba(74,222,128,0.16)" stroke="#86efac" strokeWidth="2" />
+        <rect x="30" y="34" width="28" height="20" rx="5" fill="rgba(250,204,21,0.16)" stroke="#fde047" strokeWidth="2" />
+        <path d="M36 20 H52 M22 30 L34 38 M66 30 L54 38" stroke="#d4d4d8" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  if (key.includes('silogismo')) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <circle cx="34" cy="32" r="20" fill="rgba(255,107,107,0.16)" stroke="#ff8a8a" strokeWidth="2.2" />
+        <circle cx="54" cy="32" r="20" fill="rgba(250,204,21,0.12)" stroke="#fde047" strokeWidth="2.2" />
+        <text x="44" y="37" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="800">×</text>
+      </svg>
+    )
+  }
+  if (key.includes('infer')) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <text x="44" y="21" textAnchor="middle" fill="#fca5a5" fontSize="13" fontWeight="700">P → Q</text>
+        <text x="44" y="36" textAnchor="middle" fill="#e4e4e7" fontSize="13" fontWeight="700">P</text>
+        <line x1="18" y1="42" x2="70" y2="42" stroke="#ff8a8a" strokeWidth="2" strokeLinecap="round" />
+        <text x="44" y="56" textAnchor="middle" fill="#86efac" fontSize="13" fontWeight="800">⊢ Q</text>
+      </svg>
+    )
+  }
+  if (key.includes('tableaux') || key.includes('tableux')) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <circle cx="44" cy="12" r="5" fill="#ff8a8a" />
+        <path d="M44 17 L24 36 M44 17 L64 36" stroke="#d4d4d8" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="24" cy="40" r="4.5" fill="rgba(248,113,113,0.25)" stroke="#f87171" strokeWidth="2" />
+        <circle cx="64" cy="40" r="4.5" fill="rgba(74,222,128,0.25)" stroke="#4ade80" strokeWidth="2" />
+        <text x="24" y="56" textAnchor="middle" fill="#fca5a5" fontSize="12" fontWeight="800">×</text>
+        <text x="64" y="56" textAnchor="middle" fill="#86efac" fontSize="12" fontWeight="800">✓</text>
+      </svg>
+    )
+  }
+  if (key.includes('condicional') || key.includes('absurdo')) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <rect x="14" y="10" width="60" height="44" rx="8" fill="rgba(255,107,107,0.12)" stroke="#ff8a8a" strokeWidth="2" strokeDasharray="4 3" />
+        <text x="44" y="28" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="700">Supor A</text>
+        <text x="44" y="45" textAnchor="middle" fill="#86efac" fontSize="12" fontWeight="800">⊢ B | ⊥</text>
+      </svg>
+    )
+  }
+  if (key.includes('predicado')) {
+    return (
+      <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+        <text x="27" y="36" textAnchor="middle" fill="#ff8a8a" fontSize="24" fontWeight="800">∀x</text>
+        <text x="61" y="36" textAnchor="middle" fill="#fde047" fontSize="24" fontWeight="800">∃y</text>
+        <text x="44" y="54" textAnchor="middle" fill="#d4d4d8" fontSize="11" fontWeight="700">P(x) → Q(x)</text>
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 88 64" className="topic-visual__svg" aria-hidden="true">
+      <rect x="18" y="12" width="52" height="40" rx="8" fill="rgba(255,107,107,0.14)" stroke="#ff8a8a" strokeWidth="2" />
+      <text x="44" y="38" textAnchor="middle" fill="#fff" fontSize="18" fontWeight="800">⊢</text>
+    </svg>
+  )
+}
+
 function Subject({ subjectId, user }) {
   const [subject, setSubject] = useState(null)
   const [topics, setTopics] = useState([])
-  const [guide, setGuide] = useState(null)
-  const [selectedTopic, setSelectedTopic] = useState('todos')
+  const [guides, setGuides] = useState({})
+  const [stats, setStats] = useState({})
+  const [selectedPeriod, setSelectedPeriod] = useState('todos')
+  const [carouselIndex, setCarouselIndex] = useState(0)
+  const [selectedTopic, setSelectedTopic] = useState(null)
   const [level, setLevel] = useState('facil')
   const [count, setCount] = useState(10)
   const [started, setStarted] = useState(false)
@@ -94,9 +233,9 @@ function Subject({ subjectId, user }) {
   const [questions, setQuestions] = useState(null)
   const [picked, setPicked] = useState({})
   const [altStep, setAltStep] = useState({})
-  const [altPicked, setAltPicked] = useState({})
   const [error, setError] = useState('')
   const fileRef = useRef(null)
+  const recordedRef = useRef(new Set())
 
   useEffect(() => {
     setStarted(false)
@@ -104,12 +243,16 @@ function Subject({ subjectId, user }) {
     setCurrentIndex(0)
     setQuestions(null)
     setError('')
-    Promise.all([getSubjects(), getSubjectTopics(subjectId)])
-      .then(([list, { topics: topicList, guide: subjectGuide }]) => {
+    Promise.all([getSubjects(), getSubjectTopics(subjectId), getQuizStats(subjectId)])
+      .then(([list, { topics: topicList, guides: subjectGuides }, topicStats]) => {
         setSubject(list.find((s) => s.id === subjectId) || null)
         setTopics(topicList)
-        setGuide(subjectGuide)
-        setSelectedTopic(topicList[0]?.id || 'todos')
+        setGuides(subjectGuides)
+        setStats(topicStats || {})
+        const periods = Array.from(new Set(topicList.map((t) => t.period).filter((p) => p != null))).sort((a, b) => a - b)
+        setSelectedPeriod(periods[0] ?? 'todos')
+        setCarouselIndex(0)
+        setSelectedTopic(null)
       })
       .catch((err) => setError(err.message))
   }, [subjectId])
@@ -119,8 +262,8 @@ function Subject({ subjectId, user }) {
       setQuestions(null)
       setPicked({})
       setAltStep({})
-      setAltPicked({})
       setShowHint({})
+      recordedRef.current = new Set()
       setCurrentIndex(0)
       setFinished(false)
       setError('')
@@ -164,6 +307,7 @@ function Subject({ subjectId, user }) {
   }
 
   const SubjectIcon = getSubjectIcon(subjectId, subject?.name)
+  const guide = selectedTopic && selectedTopic !== 'todos' ? guides[selectedTopic] || null : null
   const q = started && questions && !finished ? questions[currentIndex] : null
 
   const renderSummary = () => {
@@ -351,100 +495,316 @@ function Subject({ subjectId, user }) {
           )
         )}
 
-        {!started && (
-          <div className="setup-card">
-            <div className="setup-section">
-              <h3 className="setup-title">
-                <FileText size={19} /> Escolha o assunto
-              </h3>
-              {topics.length === 0 ? (
-                <p className="quiz__empty">Nenhum PDF ou arquivo de assunto encontrado nesta matéria.</p>
-              ) : (
-                <div className="setup-topics">
-                  {topics.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`topic-option ${selectedTopic === t.id ? 'is-active' : ''}`}
-                      onClick={() => setSelectedTopic(t.id)}
-                    >
-                      <div className="topic-option__top">
-                        <SubjectIcon size={19} />
-                        <strong>{t.name}</strong>
-                      </div>
-                      {t.sourceFile && (
-                        <span className="topic-option__file">{t.sourceFile}</span>
-                      )}
-                      <span className="topic-option__count">
-                        {t.total} questões disponíveis
-                      </span>
-                    </button>
-                  ))}
-                  {topics.length > 1 && (
-                    <button
-                      type="button"
-                      className={`topic-option ${selectedTopic === 'todos' ? 'is-active' : ''}`}
-                      onClick={() => setSelectedTopic('todos')}
-                    >
-                      <div className="topic-option__top">
-                        <Sparkles size={19} />
-                        <strong>Todos os assuntos</strong>
-                      </div>
-                      <span className="topic-option__count">Mistura todos os PDFs</span>
-                    </button>
-                  )}
+        {!started && (() => {
+          const periods = Array.from(
+            new Set(topics.map((t) => t.period).filter((p) => p != null)),
+          ).sort((a, b) => a - b)
+          const visibleTopics =
+            selectedPeriod === 'todos'
+              ? topics
+              : topics.filter((t) => t.period === selectedPeriod || t.period == null)
+
+          const carouselItems = [
+            ...visibleTopics,
+            ...(visibleTopics.length > 1
+              ? [
+                  {
+                    id: 'todos',
+                    name: 'Todos os assuntos',
+                    isAll: true,
+                    description: 'Mistura questões de todos os assuntos deste período em uma única sessão.',
+                    total: visibleTopics.reduce((acc, item) => acc + item.total, 0),
+                  },
+                ]
+              : []),
+          ]
+          const safeIndex = carouselItems.length
+            ? ((carouselIndex % carouselItems.length) + carouselItems.length) % carouselItems.length
+            : 0
+          const activeCard = carouselItems[safeIndex] || null
+          const activeTopicObj = carouselItems.find((t) => t.id === selectedTopic)
+
+          const getTopicStats = (item) => {
+            if (!item) return { hits: 0, wrongs: 0 }
+            if (item.isAll) {
+              return visibleTopics.reduce(
+                (acc, t) => {
+                  const st = stats[t.name] || stats[t.id] || { hits: 0, wrongs: 0 }
+                  return { hits: acc.hits + (st.hits || 0), wrongs: acc.wrongs + (st.wrongs || 0) }
+                },
+                { hits: 0, wrongs: 0 },
+              )
+            }
+            return stats[item.name] || stats[item.id] || { hits: 0, wrongs: 0 }
+          }
+
+          const cardStats = getTopicStats(activeCard)
+          const cardAttempts = cardStats.hits + cardStats.wrongs
+          const hitPct = cardAttempts ? Math.round((cardStats.hits / cardAttempts) * 100) : 0
+          const wrongPct = cardAttempts ? 100 - hitPct : 0
+
+          return (
+            <div className="setup-card">
+              {periods.length > 0 && (
+                <div className="setup-section">
+                  <h3 className="setup-title">
+                    <Calendar size={19} /> Escolha o período
+                  </h3>
+                  <div className="quiz__levels" role="tablist" aria-label="Período">
+                    {periods.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedPeriod === p}
+                        className={`quiz__level-btn ${selectedPeriod === p ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setSelectedPeriod(p)
+                          setCarouselIndex(0)
+                          setSelectedTopic(null)
+                        }}
+                      >
+                        {p}º Período
+                      </button>
+                    ))}
+                    {periods.length > 1 && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedPeriod === 'todos'}
+                        className={`quiz__level-btn ${selectedPeriod === 'todos' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setSelectedPeriod('todos')
+                          setCarouselIndex(0)
+                          setSelectedTopic(null)
+                        }}
+                      >
+                        Todos os períodos
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
-            </div>
 
-            <div className="setup-section">
-              <h3 className="setup-title">
-                <SlidersHorizontal size={19} /> Dificuldade
-              </h3>
-              <div className="quiz__levels" role="tablist" aria-label="Nível das questões">
-                {LEVELS.map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={level === id}
-                    className={`quiz__level-btn ${level === id ? 'is-active' : ''}`}
-                    onClick={() => setLevel(id)}
-                  >
-                    <Icon size={17} />
-                    {label}
-                  </button>
-                ))}
+              <div className="setup-section">
+                <div className="setup-section__head">
+                  <h3 className="setup-title">
+                    <FileText size={19} /> Escolha o assunto
+                  </h3>
+                  {carouselItems.length > 0 && (
+                    <span className="topic-carousel__counter">
+                      {safeIndex + 1} de {carouselItems.length}
+                    </span>
+                  )}
+                </div>
+
+                {carouselItems.length === 0 ? (
+                  <p className="quiz__empty">Nenhum PDF ou arquivo de assunto encontrado neste período.</p>
+                ) : (
+                  <div className="topic-carousel-single">
+                    <button
+                      type="button"
+                      className="topic-carousel__arrow"
+                      aria-label="Assunto anterior"
+                      onClick={() =>
+                        setCarouselIndex((i) => (i - 1 + carouselItems.length) % carouselItems.length)
+                      }
+                    >
+                      <ChevronLeft size={24} />
+                    </button>
+
+                    {activeCard && (
+                      <div
+                        className={`topic-card-single ${selectedTopic === activeCard.id ? 'is-active' : ''}`}
+                      >
+                        <div className="topic-card-single__head">
+                          <div className="topic-card-single__identity">
+                            <div className="topic-card-single__visual">
+                              <TopicVisual name={activeCard.name} isAll={activeCard.isAll} />
+                            </div>
+                            <div className="topic-option__top">
+                              {activeCard.isAll ? <Sparkles size={22} /> : <SubjectIcon size={22} />}
+                              <strong>{activeCard.name}</strong>
+                            </div>
+                          </div>
+                          {activeCard.difficulty && (
+                            <span
+                              className={`topic-option__badge is-${activeCard.difficulty
+                                .normalize('NFD')
+                                .replace(/[\u0300-\u036f]/g, '')
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, '-')}`}
+                            >
+                              Dificuldade: {activeCard.difficulty}
+                            </span>
+                          )}
+                        </div>
+
+                        {activeCard.description && (
+                          <p className="topic-card-single__desc">{activeCard.description}</p>
+                        )}
+
+                        {activeCard.difficultyReason && (
+                          <p className="topic-option__diff-reason">
+                            <strong>Por que essa dificuldade?</strong> {activeCard.difficultyReason}
+                          </p>
+                        )}
+
+                        {activeCard.prerequisites?.length > 0 && (
+                          <div className="topic-card-single__prereqs">
+                            <span className="topic-card-single__label">Assuntos que mais puxam este:</span>
+                            <div className="topic-card-single__tags">
+                              {activeCard.prerequisites.map((req) => (
+                                <span key={req} className="prereq-tag">
+                                  {req}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="topic-card-single__stats">
+                          <div className="topic-card-single__stats-row">
+                            <span className="topic-card-single__label">Seu histórico neste assunto:</span>
+                            {cardAttempts > 0 ? (
+                              <span className="stats-summary">
+                                <span className="stats-hit">{cardStats.hits} acertos ({hitPct}%)</span>
+                                <span className="stats-sep">•</span>
+                                <span className="stats-wrong">{cardStats.wrongs} erros ({wrongPct}%)</span>
+                              </span>
+                            ) : (
+                              <span className="stats-empty">Ainda não praticado</span>
+                            )}
+                          </div>
+                          {cardAttempts > 0 && (
+                            <div className="stats-bar" aria-label={`${hitPct}% de acertos e ${wrongPct}% de erros`}>
+                              <div className="stats-bar__hit" style={{ width: `${hitPct}%` }} />
+                              <div className="stats-bar__wrong" style={{ width: `${wrongPct}%` }} />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="topic-card-single__footer">
+                          <div className="topic-card-single__meta">
+                            {activeCard.sourceFile && (
+                              <span className="topic-option__file">{activeCard.sourceFile}</span>
+                            )}
+                            <span className="topic-option__count">
+                              {activeCard.total} questões disponíveis
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className={`setup-start topic-card-single__select ${
+                              selectedTopic === activeCard.id ? 'is-selected' : ''
+                            }`}
+                            onClick={() => setSelectedTopic(activeCard.id)}
+                          >
+                            {selectedTopic === activeCard.id ? (
+                              <>
+                                <CheckCircle2 size={18} /> Assunto selecionado
+                              </>
+                            ) : (
+                              'Selecionar este assunto'
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="topic-carousel__arrow"
+                      aria-label="Próximo assunto"
+                      onClick={() => setCarouselIndex((i) => (i + 1) % carouselItems.length)}
+                    >
+                      <ChevronRight size={24} />
+                    </button>
+                  </div>
+                )}
+
+                {carouselItems.length > 1 && (
+                  <div className="topic-carousel__dots" role="tablist" aria-label="Assuntos disponíveis">
+                    {carouselItems.map((item, idx) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={`Ir para ${item.name}`}
+                        aria-selected={idx === safeIndex}
+                        className={`topic-carousel__dot ${idx === safeIndex ? 'is-active' : ''}`}
+                        onClick={() => setCarouselIndex(idx)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
 
-            <div className="setup-section">
-              <h3 className="setup-title">
-                <Layers size={19} /> Quantidade de questões
-              </h3>
-              <div className="quiz__levels">
-                {COUNTS.map((n) => (
+              {selectedTopic ? (
+                <div className="setup-config">
+                  <p className="setup-config__selected">
+                    Quiz selecionado:{' '}
+                    <strong>
+                      {selectedTopic === 'todos' ? 'Todos os assuntos' : activeTopicObj?.name || selectedTopic}
+                    </strong>
+                  </p>
+
+                  <div className="setup-section">
+                    <h3 className="setup-title">
+                      <SlidersHorizontal size={19} /> Dificuldade
+                    </h3>
+                    <div className="quiz__levels" role="tablist" aria-label="Nível das questões">
+                      {LEVELS.map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          aria-selected={level === id}
+                          className={`quiz__level-btn ${level === id ? 'is-active' : ''}`}
+                          onClick={() => setLevel(id)}
+                        >
+                          <Icon size={17} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setup-section">
+                    <h3 className="setup-title">
+                      <Layers size={19} /> Quantidade de questões
+                    </h3>
+                    <div className="quiz__levels">
+                      {COUNTS.map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`quiz__level-btn ${count === n ? 'is-active' : ''}`}
+                          onClick={() => setCount(n)}
+                        >
+                          {n === 50 ? 'Todas (até 50)' : `${n} questões`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <button
-                    key={n}
                     type="button"
-                    className={`quiz__level-btn ${count === n ? 'is-active' : ''}`}
-                    onClick={() => setCount(n)}
+                    className="setup-start"
+                    onClick={() => loadQuiz({ level, topic: selectedTopic, count })}
                   >
-                    {n === 30 ? 'Todas (até 30)' : `${n} questões`}
+                    <Play size={19} /> Começar estudo
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                carouselItems.length > 0 && (
+                  <p className="setup-hint">
+                    Navegue pelas setas e clique em &ldquo;Selecionar este assunto&rdquo; para escolher a dificuldade e a quantidade de questões.
+                  </p>
+                )
+              )}
             </div>
-
-            <button
-              type="button"
-              className="setup-start"
-              onClick={() => loadQuiz({ level, topic: selectedTopic, count })}
-            >
-              <Play size={19} /> Começar estudo
-            </button>
-          </div>
-        )}
+          )
+        })()}
 
         {error && <p className="quiz__empty">{error}</p>}
         {started && questions && questions.length === 0 && (
@@ -454,17 +814,22 @@ function Subject({ subjectId, user }) {
         {started && questions && questions.length > 0 && finished && renderSummary()}
 
         {q && (() => {
-          const chosen = picked[q.id]
-          const answered = chosen !== undefined
-          const isWrong = answered && chosen !== q.answer
-          const diag = isWrong ? q.optionDiagnostics?.[chosen] : null
-          const currentAltIdx = altStep[q.id] ?? 0
           const altList = q.alternatives || []
-          const altQ = isWrong && altList[currentAltIdx] ? altList[currentAltIdx] : null
-          const altKey = altQ ? `${q.id}-${currentAltIdx}` : ''
-          const altChosen = altKey ? altPicked[altKey] : undefined
-          const altAnswered = altChosen !== undefined
-          const altWrong = altAnswered && altChosen !== altQ.answer
+          const altIdx = altStep[q.id]
+          const inAlt = altIdx !== undefined && Boolean(altList[altIdx])
+          const cur = inAlt ? altList[altIdx] : q
+          const chosen = picked[cur.id]
+          const answered = chosen !== undefined
+          const isWrong = answered && chosen !== cur.answer
+          const origAnswered = picked[q.id] !== undefined
+          const diag = isWrong ? cur.optionDiagnostics?.[chosen] : null
+          const confusion = isWrong ? cur.confusion || q.confusion : ''
+          const improvements = isWrong
+            ? (cur.improvementPoints?.length ? cur.improvementPoints : q.improvementPoints) || []
+            : []
+          const hint = cur.hint || q.hint
+          const nextAltIdx = inAlt ? altIdx + 1 : 0
+          const canPracticeAlt = isWrong && altList.length > 0 && nextAltIdx < altList.length
           const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100)
 
           return (
@@ -472,40 +837,61 @@ function Subject({ subjectId, user }) {
               <div className="quiz__progress">
                 <div className="quiz__progress-meta">
                   <span>Questão {currentIndex + 1} de {questions.length}</span>
-                  <span className="quiz__progress-level">{q.level}</span>
+                  <span className="quiz__progress-tags">
+                    {inAlt && (
+                      <span className="quiz__alt-badge">
+                        Versão alternativa {altIdx + 1} de {altList.length}
+                      </span>
+                    )}
+                    <span className="quiz__progress-level">{q.level}</span>
+                  </span>
                 </div>
                 <div className="quiz__progress-bar">
                   <div className="quiz__progress-fill" style={{ width: `${progressPct}%` }} />
                 </div>
               </div>
 
-              <section key={q.id} className="quiz__question">
-                <p className="quiz__text">
-                  <MathText text={q.question} />
-                </p>
+              <section key={cur.id} className="quiz__question">
+                {inAlt && (
+                  <button
+                    type="button"
+                    className="quiz__btn quiz__btn--ghost quiz__back-original"
+                    onClick={() =>
+                      setAltStep((st) => {
+                        const next = { ...st }
+                        delete next[q.id]
+                        return next
+                      })
+                    }
+                  >
+                    <ArrowLeft size={16} /> Voltar à questão original
+                  </button>
+                )}
 
-                {!answered && q.hint && (
+                <QuestionText text={cur.question} />
+
+                {!answered && hint && (
                   <div className="hint-wrap">
                     <button
                       type="button"
                       className="quiz__btn quiz__btn--hint"
-                      onClick={() => setShowHint((h) => ({ ...h, [q.id]: !h[q.id] }))}
+                      onClick={() => setShowHint((h) => ({ ...h, [cur.id]: !h[cur.id] }))}
                     >
-                      <Lightbulb size={17} /> {showHint[q.id] ? 'Ocultar ajuda' : 'Preciso de uma dica'}
+                      <Lightbulb size={17} /> {showHint[cur.id] ? 'Ocultar ajuda' : 'Preciso de uma dica'}
                     </button>
-                    {showHint[q.id] && (
+                    {showHint[cur.id] && (
                       <p className="hint-box">
-                        <MathText text={q.hint} />
+                        <MathText text={hint} />
                       </p>
                     )}
                   </div>
                 )}
 
-                <QuestionTable table={q.table} />
+                <QuestionTable table={cur.table} />
                 <div className="quiz__options">
-                  {q.options.map((opt, oi) => {
+                  {cur.options.map((opt, oi) => {
                     let state = ''
-                    if (answered && oi === q.answer) state = 'is-correct'
+                    if (answered && oi === cur.answer) state = 'is-correct'
                     else if (answered && oi === chosen) state = 'is-wrong'
                     return (
                       <button
@@ -513,10 +899,21 @@ function Subject({ subjectId, user }) {
                         type="button"
                         disabled={answered}
                         className={`quiz__option ${state}`}
-                        onClick={() => setPicked((p) => ({ ...p, [q.id]: oi }))}
+                        onClick={() => {
+                          setPicked((p) => ({ ...p, [cur.id]: oi }))
+                          if (!inAlt && !recordedRef.current.has(q.id)) {
+                            recordedRef.current.add(q.id)
+                            const topicKey = q.topic || (selectedTopic !== 'todos' ? selectedTopic : 'Geral')
+                            recordQuizAttempt(subjectId, topicKey, oi === q.answer)
+                              .then(setStats)
+                              .catch(() => {})
+                          }
+                        }}
                       >
-                        <span className="quiz__opt-letter">{LETTERS[oi] || oi + 1}.</span>{' '}
-                        <MathText text={opt} />
+                        <span className="quiz__opt-letter">{LETTERS[oi] || oi + 1}.</span>
+                        <span className="quiz__opt-text">
+                          <OptionText text={opt} />
+                        </span>
                       </button>
                     )
                   })}
@@ -524,20 +921,30 @@ function Subject({ subjectId, user }) {
 
                 {answered && (
                   <div className="quiz__feedback-stack">
+                    {!isWrong && (
+                      <p className="quiz__explanation is-correct">
+                        <CheckCircle2 size={18} className="quiz__inline-icon" />
+                        <span>
+                          {inAlt ? 'Acertou a versão alternativa. ' : 'Acertou! '}
+                          <MathText text={cur.explanation} />
+                        </span>
+                      </p>
+                    )}
+
                     {isWrong && diag && (
                       <div className="prob-card">
                         <h4 className="prob-card__title">
-                          <AlertCircle size={18} /> Probabilidade da causa do erro
+                          <AlertCircle size={18} /> Provável causa do erro
                         </h4>
                         <div className="prob-row">
-                          <span>Falta de Fundamento do Assunto</span>
+                          <span>Falta de fundamento do assunto</span>
                           <strong>{diag.fundamento}%</strong>
                         </div>
                         <div className="prob-bar">
                           <div className="prob-bar__fill is-fund" style={{ width: `${diag.fundamento}%` }} />
                         </div>
                         <div className="prob-row">
-                          <span>Falta de Atenção</span>
+                          <span>Falta de atenção</span>
                           <strong>{diag.atencao}%</strong>
                         </div>
                         <div className="prob-bar">
@@ -545,7 +952,7 @@ function Subject({ subjectId, user }) {
                         </div>
                         {diag.foco && (
                           <p className="prob-focus">
-                            Ponto central: <strong>{diag.foco}</strong>
+                            Ponto central: <strong><MathText text={diag.foco} /></strong>
                           </p>
                         )}
                       </div>
@@ -556,8 +963,8 @@ function Subject({ subjectId, user }) {
                         <Compass size={18} /> Análise de cada alternativa
                       </h4>
                       <ul className="analysis-list">
-                        {q.options.map((opt, oi) => {
-                          const isRight = oi === q.answer
+                        {cur.options.map((opt, oi) => {
+                          const isRight = oi === cur.answer
                           const wasChosen = oi === chosen
                           return (
                             <li
@@ -571,14 +978,14 @@ function Subject({ subjectId, user }) {
                                   <XCircle size={18} className="icon-err" />
                                 )}
                                 <strong>
-                                  {LETTERS[oi] || oi + 1}) <MathText text={opt} />
+                                  {LETTERS[oi] || oi + 1}) <MathText text={String(opt).replace('\n', ': ')} />
                                 </strong>
                                 <span className="analysis-item__badge">
-                                  {isRight ? 'Correta' : wasChosen ? 'Sua escolha (Errada)' : 'Errada'}
+                                  {isRight ? 'Correta' : wasChosen ? 'Sua escolha' : 'Errada'}
                                 </span>
                               </div>
                               <p className="analysis-item__reason">
-                                <MathText text={q.optionReasons?.[oi] || ''} />
+                                <MathText text={cur.optionReasons?.[oi] || ''} />
                               </p>
                             </li>
                           )
@@ -586,84 +993,47 @@ function Subject({ subjectId, user }) {
                       </ul>
                     </div>
 
-                    {q.confusion && (
+                    {isWrong && confusion && (
                       <div className="confusion-box">
                         <h4 className="confusion-box__title">
-                          <HelpCircle size={18} /> Onde você pode ter confundido
+                          <HelpCircle size={18} /> O que você pode ter confundido
                         </h4>
                         <p className="confusion-box__text">
-                          <MathText text={q.confusion} />
+                          <MathText text={confusion} />
                         </p>
                       </div>
                     )}
 
-                    {q.improvementPoints?.length > 0 && (
+                    {isWrong && improvements.length > 0 && (
                       <div className="improve-box">
                         <h4 className="improve-box__title">
                           <Target size={18} /> Pontos a melhorar
                         </h4>
                         <div className="improve-tags">
-                          {q.improvementPoints.map((pt) => (
-                            <span key={pt} className="improve-tag">{pt}</span>
+                          {improvements.map((pt) => (
+                            <span key={pt} className="improve-tag">
+                              <MathText text={pt} />
+                            </span>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {isWrong && altQ && (
-                      <div className="quiz__wrong-box">
-                        <p className="quiz__wrong-title">
-                          <AlertCircle size={18} /> Pratique com uma questão alternativa ({currentAltIdx + 1} de {altList.length})
+                    {canPracticeAlt && (
+                      <div className="alt-cta">
+                        <p className="alt-cta__text">
+                          <RefreshCw size={18} />
+                          {inAlt
+                            ? 'Errou de novo? Tente outra versão do mesmo exercício.'
+                            : 'Treine com uma versão alternativa deste exercício.'}
                         </p>
-                        <div className="quiz__alt-card">
-                          <p className="quiz__text"><MathText text={altQ.question} /></p>
-                          <QuestionTable table={altQ.table} />
-                          <div className="quiz__options">
-                            {altQ.options.map((opt, oi) => {
-                              let state = ''
-                              if (altAnswered && oi === altQ.answer) state = 'is-correct'
-                              else if (altAnswered && oi === altChosen) state = 'is-wrong'
-                              return (
-                                <button
-                                  key={oi}
-                                  type="button"
-                                  disabled={altAnswered}
-                                  className={`quiz__option ${state}`}
-                                  onClick={() => setAltPicked((p) => ({ ...p, [altKey]: oi }))}
-                                >
-                                  <span className="quiz__opt-letter">{LETTERS[oi] || oi + 1}.</span>{' '}
-                                  <MathText text={opt} />
-                                </button>
-                              )
-                            })}
-                          </div>
-
-                          {altAnswered && !altWrong && (
-                            <p className="quiz__explanation is-correct">
-                              <CheckCircle2 size={18} className="quiz__inline-icon" />
-                              <span>Acertou na alternativa! <MathText text={altQ.explanation} /></span>
-                            </p>
-                          )}
-
-                          {altWrong && (
-                            <div className="quiz__alt-retry">
-                              <p className="quiz__explanation">
-                                <MathText text={altQ.wrongReasons?.[altChosen] || altQ.explanation} />
-                              </p>
-                              {currentAltIdx + 1 < altList.length && (
-                                <button
-                                  type="button"
-                                  className="quiz__btn"
-                                  onClick={() =>
-                                    setAltStep((s) => ({ ...s, [q.id]: currentAltIdx + 1 }))
-                                  }
-                                >
-                                  Tentar próxima versão alternativa ({currentAltIdx + 2}/{altList.length})
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          className="setup-start"
+                          onClick={() => setAltStep((st) => ({ ...st, [q.id]: nextAltIdx }))}
+                        >
+                          Versão {nextAltIdx + 1} de {altList.length} <ArrowRight size={18} />
+                        </button>
                       </div>
                     )}
                   </div>
@@ -684,7 +1054,7 @@ function Subject({ subjectId, user }) {
                   <button
                     type="button"
                     className="setup-start"
-                    disabled={!answered}
+                    disabled={!origAnswered}
                     onClick={() => setCurrentIndex((i) => i + 1)}
                   >
                     Próxima questão <ArrowRight size={18} />
@@ -693,7 +1063,7 @@ function Subject({ subjectId, user }) {
                   <button
                     type="button"
                     className="setup-start"
-                    disabled={!answered}
+                    disabled={!origAnswered}
                     onClick={() => setFinished(true)}
                   >
                     Ver resultado <Award size={18} />

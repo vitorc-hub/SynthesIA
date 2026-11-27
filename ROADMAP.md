@@ -2,14 +2,18 @@
 
 O SynthesIA é um site para criação de sumários, estudos e questões de assuntos diversos. Este documento lista as mudanças futuras e o que é preciso implementar em cada uma.
 
-## Estado atual (v0.1)
+## Estado atual (v0.2 em desenvolvimento)
 
-- React 19 + Vite 6 (JavaScript) + CSS puro.
+- React 19 + Vite 6 (JavaScript) + CSS puro, com ícones `lucide-react` e fórmulas matemáticas via KaTeX (`MathText`).
 - Layout com gaveta lateral expansível à esquerda (`Header.jsx`). A gaveta abre ao clicar na logo.
 - Tema escuro com gradiente cinza leve, padrão repetido de livros cinza e destaque vermelho claro (`#ff6b6b`).
-- Páginas placeholder: Início, Sumários, Estudos e Questões, com navegação por hash (`#/sumarios`).
-- Persistência da última página em `.last-page.json`, por um middleware local no `vite.config.js`. Só funciona no servidor local.
-- Botão de perfil placeholder (avatar com inicial e nome fixo "Usuário").
+- Autenticação local com perfis de usuário e Dev (`Login.jsx` / `Profile.jsx`) e persistência em `.synthesia-data.json` e `.last-page.json` via middleware local no `vite.config.js`.
+- Matérias com criação/edição e fluxo de estudo interativo em `Subject.jsx`:
+  - Seleção de período e carrossel de assuntos com indicação da dificuldade de cada assunto.
+  - Escolha de dificuldade (`Fácil`, `Médio`, `Difícil`, `Todas`) e quantidade (`5`, `10`, `30`, `50`).
+  - Questões com dicas visuais, análise de cada alternativa, diagnóstico de erro (fundamento vs. atenção), "O que você pode ter confundido" e "Pontos a melhorar" (exibidos ao errar) e 3 versões alternativas que substituem a questão atual para treino.
+  - Banco inicial de **Lógica para Computação** com 5 assuntos (50 questões cada, 250 no total, 3 alternativas por questão) e guias rápidos por assunto.
+- Páginas ainda placeholder: Sumários, Estudos e Questões globais.
 
 ---
 
@@ -63,6 +67,8 @@ O SynthesIA é um site para criação de sumários, estudos e questões de assun
 - [ ] Calcular as métricas a partir desses registros.
 - [ ] Criar componentes de cartão e de gráfico (ex.: biblioteca de gráficos leve).
 - [ ] Integrar com os dados das Fases 4, 5 e 6.
+- [ ] Adicionar escolha de cadeiras por período.
+- [ ] Adicionar seção do site: Projetos Integrador 2º Período / Projetos DemoDay 1º Período / Projetos Residência Digital.
 
 ### Fase 4 — Sumários (editor e geração com IA)
 
@@ -110,6 +116,9 @@ O SynthesIA é um site para criação de sumários, estudos e questões de assun
 - Caderno de erros e estatísticas por assunto.
 
 **Implementações técnicas necessárias**
+- [ ] Revisão completa de todas as questões existentes (validação pedagógica, clareza dos enunciados, dicas e gabaritos).
+- [ ] Imagens ilustrativas e visuais para todas as questões (ex.: associações visuais memoráveis como animais/objetos, por exemplo um tigre, diagramas e esquemas para o cérebro assimilar o conceito mais rápido).
+- [ ] Adicionar prova (questões de provas passadas).
 - [ ] Definir o modelo de questão, alternativa e tentativa.
 - [ ] Criar o fluxo de resposta e correção.
 - [ ] Criar o cronômetro e o resultado do simulado.

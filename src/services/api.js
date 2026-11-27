@@ -183,7 +183,7 @@ export async function getSubjectTopics(subjectId) {
     undefined,
     'Erro ao carregar assuntos.',
   )
-  return { topics: data.topics, guide: data.guide ?? null }
+  return { topics: data.topics, guides: data.guides ?? {} }
 }
 
 export async function getQuestions(subjectId, { level = '', topic = '', count = 10 } = {}) {
@@ -198,4 +198,61 @@ export async function getQuestions(subjectId, { level = '', topic = '', count = 
     'Erro ao gerar questões.',
   )
   return data.questions
+}
+
+const STATS_PREFIX = 'synthesia_quiz_stats_'
+
+function readLocalStats(subjectId) {
+  try {
+    return JSON.parse(localStorage.getItem(`${STATS_PREFIX}${subjectId}`) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function writeLocalStats(subjectId, stats) {
+  try {
+    localStorage.setItem(`${STATS_PREFIX}${subjectId}`, JSON.stringify(stats))
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function getQuizStats(subjectId) {
+  try {
+    const res = await fetch(`/api/subjects/${subjectId}/stats`)
+    const data = await parseJsonSafe(res)
+    if (res.ok && data?.ok && data.stats) {
+      writeLocalStats(subjectId, data.stats)
+      return data.stats
+    }
+  } catch {
+    /* fallback localStorage */
+  }
+  return readLocalStats(subjectId)
+}
+
+export async function recordQuizAttempt(subjectId, topic, isCorrect) {
+  const cleanTopic = String(topic || 'Geral').trim() || 'Geral'
+  const current = readLocalStats(subjectId)
+  const prev = current[cleanTopic] || { hits: 0, wrongs: 0 }
+  const updated = {
+    ...current,
+    [cleanTopic]: {
+      hits: prev.hits + (isCorrect ? 1 : 0),
+      wrongs: prev.wrongs + (isCorrect ? 0 : 1),
+    },
+  }
+  writeLocalStats(subjectId, updated)
+  try {
+    const res = await fetch(`/api/subjects/${subjectId}/stats`, jsonPost({ topic: cleanTopic, isCorrect }))
+    const data = await parseJsonSafe(res)
+    if (res.ok && data?.ok && data.stats) {
+      writeLocalStats(subjectId, data.stats)
+      return data.stats
+    }
+  } catch {
+    /* fallback localStorage */
+  }
+  return updated
 }

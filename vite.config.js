@@ -217,15 +217,41 @@ function listSubjectTopics(dir, quizRaw) {
   try {
     const parsed = JSON.parse(quizRaw)
     const list = Array.isArray(parsed) ? parsed : parsed.questoes
+    const metaMap = new Map()
+    if (parsed && typeof parsed.assuntos === 'object' && parsed.assuntos) {
+      for (const [name, info] of Object.entries(parsed.assuntos)) {
+        metaMap.set(name.trim().toLowerCase(), info)
+      }
+    }
     if (Array.isArray(list)) {
       for (const q of list) {
         if (!isValidQuestionObj(q)) continue
         const topicName = String(q.assunto || '').trim() || 'Geral'
         const key = topicName.toLowerCase()
+        const meta = metaMap.get(key)
         if (!topicsMap.has(key)) {
-          topicsMap.set(key, { id: topicName, name: topicName, sourceFile: null, total: 0, byLevel: { facil: 0, medio: 0, dificil: 0 } })
+          topicsMap.set(key, {
+            id: topicName,
+            name: topicName,
+            sourceFile: meta?.arquivo || null,
+            difficulty: meta?.dificuldade || null,
+            difficultyReason: meta?.motivo || null,
+            description: meta?.descricao || null,
+            prerequisites: Array.isArray(meta?.prerequisitos) ? meta.prerequisitos : [],
+            period: meta?.periodo ?? null,
+            total: 0,
+            byLevel: { facil: 0, medio: 0, dificil: 0 },
+          })
         }
         const entry = topicsMap.get(key)
+        if (!entry.difficulty && meta?.dificuldade) entry.difficulty = meta.dificuldade
+        if (!entry.difficultyReason && meta?.motivo) entry.difficultyReason = meta.motivo
+        if (!entry.description && meta?.descricao) entry.description = meta.descricao
+        if ((!entry.prerequisites || entry.prerequisites.length === 0) && Array.isArray(meta?.prerequisitos)) {
+          entry.prerequisites = meta.prerequisitos
+        }
+        if (!entry.sourceFile && meta?.arquivo) entry.sourceFile = meta.arquivo
+        if (entry.period == null && meta?.periodo != null) entry.period = meta.periodo
         entry.total += 1
         const lv = String(q.nivel || 'facil').toLowerCase()
         if (lv in entry.byLevel) entry.byLevel[lv] += 1
@@ -235,7 +261,19 @@ function listSubjectTopics(dir, quizRaw) {
     /* sem questoes.json ainda */
   }
 
-  return Array.from(topicsMap.values())
+  // Ordena pela ordem do campo "assuntos" do questoes.json (do mais fácil ao mais difícil)
+  let order = []
+  try {
+    const parsedOrder = JSON.parse(quizRaw)
+    order = Object.keys(parsedOrder.assuntos || {}).map((n) => n.trim().toLowerCase())
+  } catch {
+    order = []
+  }
+  const rank = (t) => {
+    const i = order.indexOf(t.name.trim().toLowerCase())
+    return i === -1 ? order.length : i
+  }
+  return Array.from(topicsMap.values()).sort((a, b) => rank(a) - rank(b))
 }
 
 // Salva a última página visitada em .last-page.json
@@ -559,24 +597,48 @@ function localBackend() {
         return send(200, { ok: true })
       }
 
-      const subjectMatch = urlPath.match(/^\/api\/subjects\/([a-z0-9-]+)\/(files|questions|topics)$/)
+      const subjectMatch = urlPath.match(/^\/api\/subjects\/([a-z0-9-]+)\/(files|questions|topics|stats)$/)
       if (subjectMatch) {
         const [, id, kind] = subjectMatch
         if (!data.subjects.some((s) => s.id === id)) {
           return send(404, { ok: false, error: 'Matéria não encontrada.' })
         }
 
+        if (kind === 'stats') {
+          if (!sessionUser) return send(401, { ok: false, error: 'Não autenticado.' })
+          const userRecord = data.users[data.sessionUsername]
+          const allStats = userRecord.quizStats || {}
+          const subjectStats = allStats[id] || {}
+          if (req.method === 'GET') {
+            return send(200, { ok: true, stats: subjectStats })
+          }
+          if (req.method === 'POST') {
+            const { topic, isCorrect } = await readJsonBody(req)
+            const cleanTopic = String(topic || 'Geral').trim() || 'Geral'
+            const prev = subjectStats[cleanTopic] || { hits: 0, wrongs: 0 }
+            subjectStats[cleanTopic] = {
+              hits: (Number(prev.hits) || 0) + (isCorrect ? 1 : 0),
+              wrongs: (Number(prev.wrongs) || 0) + (isCorrect ? 0 : 1),
+            }
+            allStats[id] = subjectStats
+            userRecord.quizStats = allStats
+            saveData(data)
+            return send(200, { ok: true, stats: subjectStats })
+          }
+        }
+
         if (kind === 'topics' && req.method === 'GET') {
           if (!sessionUser) return send(401, { ok: false, error: 'Não autenticado.' })
           const rawQuiz = readSubjectQuiz(id)
           const topics = listSubjectTopics(path.join(uploadsRoot, id), rawQuiz)
-          let guide = null
+          let guides = {}
           try {
-            guide = JSON.parse(rawQuiz).guia || null
+            const parsedQuiz = JSON.parse(rawQuiz)
+            guides = parsedQuiz.guias && typeof parsedQuiz.guias === 'object' ? parsedQuiz.guias : {}
           } catch {
-            guide = null
+            guides = {}
           }
-          return send(200, { ok: true, topics, guide })
+          return send(200, { ok: true, topics, guides })
         }
 
         if (kind === 'files' && req.method === 'POST') {
