@@ -149,46 +149,63 @@ const isValidQuestionObj = (q) =>
   q.resposta >= 0 &&
   q.resposta < q.opcoes.length
 
+const hashQuestion = (q) =>
+  crypto
+    .createHash('sha1')
+    .update(`${q.enunciado}\n${(q.opcoes || []).join('|')}`)
+    .digest('hex')
+    .slice(0, 12)
+
 // Monta o quiz a partir de uploads/<matéria>/questoes.json (escrito pela IA do dev).
 // A cada chamada sorteia as questões do assunto/nível escolhido e embaralha as alternativas.
 // Formato documentado em docs/formato-questoes.md
-function buildQuiz(raw, { level = '', topic = '', count = 10 } = {}) {
+function buildQuiz(raw, { level = '', topic = '', count = 10, exclude = [], only = [], review = false } = {}) {
   let list
   try {
     const parsed = JSON.parse(raw)
     list = Array.isArray(parsed) ? parsed : parsed.questoes
   } catch {
-    return []
+    return { questions: [], totalMatching: 0 }
   }
-  if (!Array.isArray(list)) return []
+  if (!Array.isArray(list)) return { questions: [], totalMatching: 0 }
 
   const cleanLevel = String(level || '').toLowerCase()
   const cleanTopic = String(topic || '').trim().toLowerCase()
   const limit = Number.isFinite(Number(count)) && Number(count) > 0 ? Number(count) : 10
+  const excludeSet = new Set(exclude)
+  const onlySet = new Set(only)
 
-  const valid = list.filter((q) => {
-    if (!isValidQuestionObj(q)) return false
-    if (cleanLevel && cleanLevel !== 'todas') {
-      if (String(q.nivel || 'facil').toLowerCase() !== cleanLevel) return false
-    }
-    if (cleanTopic && cleanTopic !== 'todos') {
-      const qTopic = String(q.assunto || '').trim().toLowerCase()
-      if (qTopic && qTopic !== cleanTopic) return false
-    }
-    return true
-  })
+  const matching = list
+    .filter((q) => {
+      if (!isValidQuestionObj(q)) return false
+      if (cleanLevel && cleanLevel !== 'todas') {
+        if (String(q.nivel || 'facil').toLowerCase() !== cleanLevel) return false
+      }
+      if (cleanTopic && cleanTopic !== 'todos') {
+        const qTopic = String(q.assunto || '').trim().toLowerCase()
+        if (qTopic && qTopic !== cleanTopic) return false
+      }
+      return true
+    })
+    .map((q) => ({ q, key: q.id ? String(q.id) : hashQuestion(q) }))
 
-  return shuffle(valid)
+  const filtered = review
+    ? matching.filter(({ key }) => onlySet.has(key))
+    : matching.filter(({ key }) => !excludeSet.has(key))
+
+  const questions = shuffle(filtered)
     .slice(0, limit)
-    .map((q, i) => {
+    .map(({ q, key }, i) => {
       const base = formatQuestionItem(q, `${cleanLevel || 'q'}-${i}`, shuffle)
       const alts = Array.isArray(q.alternativas)
         ? q.alternativas.filter(isValidQuestionObj).map((alt, ai) =>
             formatQuestionItem(alt, `${base.id}-alt-${ai}`, shuffle),
           )
         : []
-      return { ...base, topic: q.assunto || '', alternatives: alts }
+      return { ...base, key, topic: q.assunto || '', alternatives: alts }
     })
+
+  return { questions, totalMatching: matching.length }
 }
 
 function titleFromFilename(filename) {
@@ -662,9 +679,21 @@ function localBackend() {
           const level = params.get('level') || ''
           const topic = params.get('topic') || ''
           const count = params.get('count') || '10'
+          const review = params.get('review') === 'true'
+          const exclude = (params.get('exclude') || '').split(',').filter(Boolean)
+          const only = (params.get('only') || '').split(',').filter(Boolean)
+          const { questions, totalMatching } = buildQuiz(readSubjectQuiz(id), {
+            level,
+            topic,
+            count,
+            exclude,
+            only,
+            review,
+          })
           return send(200, {
             ok: true,
-            questions: buildQuiz(readSubjectQuiz(id), { level, topic, count }),
+            questions,
+            totalMatching,
           })
         }
       }

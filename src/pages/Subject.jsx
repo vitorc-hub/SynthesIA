@@ -11,11 +11,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
-  Compass,
   FileText,
   Flame,
   Gauge,
-  HelpCircle,
   Layers,
   Lightbulb,
   Monitor,
@@ -29,11 +27,14 @@ import {
   Zap,
 } from 'lucide-react'
 import MathText from '../components/MathText.jsx'
+import SketchPad from '../components/SketchPad.jsx'
 import {
+  getCompletedQuestions,
   getQuestions,
   getQuizStats,
   getSubjects,
   getSubjectTopics,
+  markQuestionCompleted,
   recordQuizAttempt,
   updateSubject,
 } from '../services/api.js'
@@ -231,6 +232,10 @@ function Subject({ subjectId, user }) {
   const [image, setImage] = useState(null)
 
   const [questions, setQuestions] = useState(null)
+  const [totalMatching, setTotalMatching] = useState(0)
+  const [completedMap, setCompletedMap] = useState({})
+  const [reviewMode, setReviewMode] = useState(false)
+  const [showSketch, setShowSketch] = useState(false)
   const [picked, setPicked] = useState({})
   const [altStep, setAltStep] = useState({})
   const [error, setError] = useState('')
@@ -242,7 +247,10 @@ function Subject({ subjectId, user }) {
     setFinished(false)
     setCurrentIndex(0)
     setQuestions(null)
+    setTotalMatching(0)
+    setReviewMode(false)
     setError('')
+    setCompletedMap(getCompletedQuestions(user?.username, subjectId))
     Promise.all([getSubjects(), getSubjectTopics(subjectId), getQuizStats(subjectId)])
       .then(([list, { topics: topicList, guides: subjectGuides }, topicStats]) => {
         setSubject(list.find((s) => s.id === subjectId) || null)
@@ -255,11 +263,14 @@ function Subject({ subjectId, user }) {
         setSelectedTopic(null)
       })
       .catch((err) => setError(err.message))
-  }, [subjectId])
+  }, [subjectId, user?.username])
 
   const loadQuiz = useCallback(
-    (opts = { level, topic: selectedTopic, count }) => {
+    (opts = { level, topic: selectedTopic, count, review: reviewMode }) => {
+      const useReview = opts.review ?? reviewMode
+      const doneKeys = Object.keys(getCompletedQuestions(user?.username, subjectId))
       setQuestions(null)
+      setTotalMatching(0)
       setPicked({})
       setAltStep({})
       setShowHint({})
@@ -268,11 +279,19 @@ function Subject({ subjectId, user }) {
       setFinished(false)
       setError('')
       setStarted(true)
-      getQuestions(subjectId, opts)
-        .then(setQuestions)
+      getQuestions(subjectId, {
+        ...opts,
+        review: useReview,
+        exclude: useReview ? [] : doneKeys,
+        only: useReview ? doneKeys : [],
+      })
+        .then(({ questions: list, totalMatching: total }) => {
+          setQuestions(list)
+          setTotalMatching(total)
+        })
         .catch((err) => setError(err.message))
     },
-    [subjectId, level, selectedTopic, count],
+    [subjectId, level, selectedTopic, count, reviewMode, user?.username],
   )
 
   const startEdit = () => {
@@ -317,21 +336,50 @@ function Subject({ subjectId, user }) {
     let sumFund = 0
     let sumAtencao = 0
     const improvementCounts = new Map()
+    const wrongDetails = []
 
-    for (const item of questions) {
+    questions.forEach((item, idx) => {
       const chosen = picked[item.id]
       if (chosen === item.answer) {
         hits += 1
       } else {
         wrongCount += 1
         const diag = item.optionDiagnostics?.[chosen]
-        sumFund += diag?.fundamento ?? 60
-        sumAtencao += diag?.atencao ?? 40
+        const fundPct = diag?.fundamento ?? 60
+        const attPct = diag?.atencao ?? 40
+        sumFund += fundPct
+        sumAtencao += attPct
+
+        let patternLabel = 'Mistura de base e atenção'
+        if (fundPct >= 75) patternLabel = 'Escolha desconexa / Falta de base'
+        else if (fundPct >= 60) patternLabel = 'Falta de fundamento'
+        else if (attPct >= 60) patternLabel = 'Leitura rápida / Distração'
+
+        const why =
+          diag?.foco ||
+          item.confusion ||
+          item.optionReasons?.[chosen] ||
+          (attPct >= 60
+            ? 'Possível leitura rápida ou desatenção nos detalhes do enunciado.'
+            : 'Conceito ainda não consolidado; vale revisar os fundamentos deste tópico.')
+
+        wrongDetails.push({
+          id: item.id,
+          number: idx + 1,
+          chosenLetter: LETTERS[chosen] || chosen + 1,
+          chosenText: String(item.options?.[chosen] || '').split('\n')[0],
+          correctLetter: LETTERS[item.answer] || item.answer + 1,
+          fundPct,
+          attPct,
+          patternLabel,
+          why,
+        })
+
         for (const pt of item.improvementPoints || []) {
           improvementCounts.set(pt, (improvementCounts.get(pt) || 0) + 1)
         }
       }
-    }
+    })
 
     const avgFund = wrongCount ? Math.round(sumFund / wrongCount) : 0
     const avgAtencao = wrongCount ? Math.round(sumAtencao / wrongCount) : 0
@@ -352,20 +400,44 @@ function Subject({ subjectId, user }) {
 
         {wrongCount > 0 && (
           <div className="prob-card">
-            <h3>Diagnóstico dos seus erros</h3>
+            <h3>
+              <AlertCircle size={18} /> Causa do erro ({wrongCount}{' '}
+              {wrongCount === 1 ? 'erro analisado' : 'erros analisados'})
+            </h3>
             <div className="prob-row">
-              <span>Falta de Fundamento do Assunto</span>
+              <span>Probabilidade por Falta de Fundamento</span>
               <strong>{avgFund}%</strong>
             </div>
             <div className="prob-bar">
               <div className="prob-bar__fill is-fund" style={{ width: `${avgFund}%` }} />
             </div>
             <div className="prob-row">
-              <span>Falta de Atenção / Leitura rápida</span>
+              <span>Probabilidade por Falta de Atenção / Leitura rápida</span>
               <strong>{avgAtencao}%</strong>
             </div>
             <div className="prob-bar">
               <div className="prob-bar__fill is-att" style={{ width: `${avgAtencao}%` }} />
+            </div>
+
+            <div className="wrong-breakdown">
+              {wrongDetails.map((w) => (
+                <div key={w.id} className="wrong-breakdown__item">
+                  <div className="wrong-breakdown__head">
+                    <strong>Questão {w.number}</strong>
+                    <span className="wrong-breakdown__tag">{w.patternLabel}</span>
+                    <span className="wrong-breakdown__pct">
+                      {w.fundPct}% base · {w.attPct}% atenção
+                    </span>
+                  </div>
+                  <p className="wrong-breakdown__choice">
+                    Marcou <strong>{w.chosenLetter})</strong> {w.chosenText} · Correta:{' '}
+                    <strong>{w.correctLetter})</strong>
+                  </p>
+                  <p className="wrong-breakdown__why">
+                    <MathText text={w.why} />
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -473,6 +545,7 @@ function Subject({ subjectId, user }) {
             </div>
           </form>
         ) : (
+          !started &&
           subject && (
             <div className="quiz__subject">
               <div className="quiz__media" aria-hidden="true">
@@ -692,6 +765,17 @@ function Subject({ subjectId, user }) {
                             <span className="topic-option__count">
                               {activeCard.total} questões disponíveis
                             </span>
+                            {(() => {
+                              const doneCount = Object.values(completedMap).filter(
+                                (item) => activeCard.isAll || item.topic === activeCard.name || item.topic === activeCard.id,
+                              ).length
+                              if (doneCount === 0) return null
+                              return (
+                                <span className="topic-done-badge">
+                                  <CheckCircle2 size={14} /> {doneCount} {doneCount === 1 ? 'questão feita' : 'questões feitas'}
+                                </span>
+                              )
+                            })()}
                           </div>
                           <button
                             type="button"
@@ -787,13 +871,26 @@ function Subject({ subjectId, user }) {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="setup-start"
-                    onClick={() => loadQuiz({ level, topic: selectedTopic, count })}
-                  >
-                    <Play size={19} /> Começar estudo
-                  </button>
+                  <div className="setup-actions-row">
+                    <button
+                      type="button"
+                      className="setup-start"
+                      onClick={() => loadQuiz({ level, topic: selectedTopic, count, review: reviewMode })}
+                    >
+                      <Play size={19} /> {reviewMode ? 'Revisar questões vistas' : 'Começar estudo'}
+                    </button>
+
+                    {Object.keys(completedMap).length > 0 && (
+                      <button
+                        type="button"
+                        className={`quiz__level-btn setup-review-btn ${reviewMode ? 'is-active' : ''}`}
+                        onClick={() => setReviewMode((r) => !r)}
+                      >
+                        <CheckCircle2 size={17} />
+                        Revisar questões já vistas ({Object.keys(completedMap).length})
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 carouselItems.length > 0 && (
@@ -808,7 +905,27 @@ function Subject({ subjectId, user }) {
 
         {error && <p className="quiz__empty">{error}</p>}
         {started && questions && questions.length === 0 && (
-          <p className="quiz__empty">Sem questões para essa combinação de assunto e dificuldade.</p>
+          <div className="quiz__empty-box">
+            {!reviewMode && totalMatching > 0 ? (
+              <>
+                <p className="quiz__empty">
+                  Você já concluiu todas as {totalMatching} questões disponíveis neste filtro!
+                </p>
+                <button
+                  type="button"
+                  className="setup-start"
+                  onClick={() => {
+                    setReviewMode(true)
+                    loadQuiz({ level, topic: selectedTopic, count, review: true })
+                  }}
+                >
+                  <CheckCircle2 size={18} /> Revisar questões já vistas
+                </button>
+              </>
+            ) : (
+              <p className="quiz__empty">Sem questões para essa combinação de assunto e dificuldade.</p>
+            )}
+          </div>
         )}
 
         {started && questions && questions.length > 0 && finished && renderSummary()}
@@ -822,29 +939,47 @@ function Subject({ subjectId, user }) {
           const answered = chosen !== undefined
           const isWrong = answered && chosen !== cur.answer
           const origAnswered = picked[q.id] !== undefined
-          const diag = isWrong ? cur.optionDiagnostics?.[chosen] : null
-          const confusion = isWrong ? cur.confusion || q.confusion : ''
-          const improvements = isWrong
-            ? (cur.improvementPoints?.length ? cur.improvementPoints : q.improvementPoints) || []
-            : []
           const hint = cur.hint || q.hint
           const nextAltIdx = inAlt ? altIdx + 1 : 0
           const canPracticeAlt = isWrong && altList.length > 0 && nextAltIdx < altList.length
           const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100)
+          const currentTopicObj =
+            topics.find((t) => t.name === q.topic || t.id === q.topic) ||
+            topics.find((t) => t.id === selectedTopic)
+          const materialDesc = currentTopicObj?.description || q.topic || subject?.description || ''
 
           return (
             <div className="quiz__single">
               <div className="quiz__progress">
-                <div className="quiz__progress-meta">
-                  <span>Questão {currentIndex + 1} de {questions.length}</span>
-                  <span className="quiz__progress-tags">
-                    {inAlt && (
-                      <span className="quiz__alt-badge">
-                        Versão alternativa {altIdx + 1} de {altList.length}
-                      </span>
+                <div className="quiz__progress-header">
+                  <div className="quiz__progress-logo" aria-hidden="true">
+                    {subject?.image ? (
+                      <img src={subject.image} alt="" className="quiz__thumb" />
+                    ) : (
+                      <SubjectIcon className="quiz__subject-icon" size={20} strokeWidth={2} />
                     )}
-                    <span className="quiz__progress-level">{q.level}</span>
-                  </span>
+                  </div>
+                  <div className="quiz__progress-info">
+                    <div className="quiz__progress-meta">
+                      <span>
+                        Questão {currentIndex + 1} / {questions.length}
+                      </span>
+                      <span className="quiz__progress-tags">
+                        {completedMap[q.key] && (
+                          <span className="quiz__done-badge">
+                            <CheckCircle2 size={14} /> Já feita
+                          </span>
+                        )}
+                        {inAlt && (
+                          <span className="quiz__alt-badge">
+                            Versão alternativa {altIdx + 1} de {altList.length}
+                          </span>
+                        )}
+                        <span className="quiz__progress-level">{q.level}</span>
+                      </span>
+                    </div>
+                    {materialDesc && <p className="quiz__progress-desc">{materialDesc}</p>}
+                  </div>
                 </div>
                 <div className="quiz__progress-bar">
                   <div className="quiz__progress-fill" style={{ width: `${progressPct}%` }} />
@@ -870,8 +1005,8 @@ function Subject({ subjectId, user }) {
 
                 <QuestionText text={cur.question} />
 
-                {!answered && hint && (
-                  <div className="hint-wrap">
+                <div className="quiz__tools-row">
+                  {!answered && hint && (
                     <button
                       type="button"
                       className="quiz__btn quiz__btn--hint"
@@ -879,165 +1014,117 @@ function Subject({ subjectId, user }) {
                     >
                       <Lightbulb size={17} /> {showHint[cur.id] ? 'Ocultar ajuda' : 'Preciso de uma dica'}
                     </button>
-                    {showHint[cur.id] && (
-                      <p className="hint-box">
-                        <MathText text={hint} />
-                      </p>
-                    )}
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    className={`quiz__btn quiz__btn--sketch ${showSketch ? 'is-active' : ''}`}
+                    onClick={() => setShowSketch((s) => !s)}
+                  >
+                    <Pencil size={16} /> {showSketch ? 'Ocultar rascunho' : 'Rascunho / Venn'}
+                  </button>
+                </div>
+
+                {!answered && hint && showHint[cur.id] && (
+                  <p className="hint-box">
+                    <MathText text={hint} />
+                  </p>
                 )}
 
                 <QuestionTable table={cur.table} />
+
+                {canPracticeAlt && (
+                  <div className="quiz__options-actions">
+                    <button
+                      type="button"
+                      className="quiz__alt-reload"
+                      title="Treinar com uma versão alternativa deste exercício"
+                      onClick={() => setAltStep((st) => ({ ...st, [q.id]: nextAltIdx }))}
+                    >
+                      <RefreshCw size={14} />
+                      <span>Versão alternativa ({nextAltIdx + 1}/{altList.length})</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="quiz__options">
                   {cur.options.map((opt, oi) => {
+                    const isRight = oi === cur.answer
+                    const wasChosen = oi === chosen
                     let state = ''
-                    if (answered && oi === cur.answer) state = 'is-correct'
-                    else if (answered && oi === chosen) state = 'is-wrong'
+                    if (answered && isRight) state = 'is-correct'
+                    else if (answered && wasChosen) state = 'is-wrong'
+                    else if (answered) state = 'is-dimmed'
+
+                    const reason = cur.optionReasons?.[oi] || (isRight ? cur.explanation : '')
+
                     return (
                       <button
                         key={oi}
                         type="button"
                         disabled={answered}
-                        className={`quiz__option ${state}`}
+                        className={`quiz__option ${state} ${answered ? 'is-answered' : ''}`}
                         onClick={() => {
                           setPicked((p) => ({ ...p, [cur.id]: oi }))
                           if (!inAlt && !recordedRef.current.has(q.id)) {
                             recordedRef.current.add(q.id)
                             const topicKey = q.topic || (selectedTopic !== 'todos' ? selectedTopic : 'Geral')
+                            setCompletedMap(
+                              markQuestionCompleted(user?.username, subjectId, q.key, {
+                                topic: topicKey,
+                                level: q.level,
+                                correct: oi === q.answer,
+                              }),
+                            )
                             recordQuizAttempt(subjectId, topicKey, oi === q.answer)
                               .then(setStats)
                               .catch(() => {})
                           }
                         }}
                       >
-                        <span className="quiz__opt-letter">{LETTERS[oi] || oi + 1}.</span>
-                        <span className="quiz__opt-text">
-                          <OptionText text={opt} />
-                        </span>
+                        <div className="quiz__opt-content">
+                          <div className="quiz__opt-head">
+                            <span className="quiz__opt-letter">{LETTERS[oi] || oi + 1}.</span>
+                            {answered && (
+                              <span
+                                className={`quiz__opt-signal ${
+                                  isRight ? 'is-correct' : wasChosen ? 'is-wrong' : 'is-muted'
+                                }`}
+                              >
+                                {isRight ? (
+                                  <>
+                                    <CheckCircle2 size={16} />
+                                    <span>{wasChosen ? 'Acertou!' : 'Correta'}</span>
+                                  </>
+                                ) : wasChosen ? (
+                                  <>
+                                    <XCircle size={16} />
+                                    <span>Errou</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle size={15} />
+                                    <span>Errada</span>
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <span className="quiz__opt-text">
+                            {answered && reason ? (
+                              <span className="quiz__opt-explanation">
+                                <MathText text={reason} />
+                              </span>
+                            ) : (
+                              <OptionText text={opt} />
+                            )}
+                          </span>
+                        </div>
                       </button>
                     )
                   })}
                 </div>
 
-                {answered && (
-                  <div className="quiz__feedback-stack">
-                    {!isWrong && (
-                      <p className="quiz__explanation is-correct">
-                        <CheckCircle2 size={18} className="quiz__inline-icon" />
-                        <span>
-                          {inAlt ? 'Acertou a versão alternativa. ' : 'Acertou! '}
-                          <MathText text={cur.explanation} />
-                        </span>
-                      </p>
-                    )}
-
-                    {isWrong && diag && (
-                      <div className="prob-card">
-                        <h4 className="prob-card__title">
-                          <AlertCircle size={18} /> Provável causa do erro
-                        </h4>
-                        <div className="prob-row">
-                          <span>Falta de fundamento do assunto</span>
-                          <strong>{diag.fundamento}%</strong>
-                        </div>
-                        <div className="prob-bar">
-                          <div className="prob-bar__fill is-fund" style={{ width: `${diag.fundamento}%` }} />
-                        </div>
-                        <div className="prob-row">
-                          <span>Falta de atenção</span>
-                          <strong>{diag.atencao}%</strong>
-                        </div>
-                        <div className="prob-bar">
-                          <div className="prob-bar__fill is-att" style={{ width: `${diag.atencao}%` }} />
-                        </div>
-                        {diag.foco && (
-                          <p className="prob-focus">
-                            Ponto central: <strong><MathText text={diag.foco} /></strong>
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="analysis-box">
-                      <h4 className="analysis-box__title">
-                        <Compass size={18} /> Análise de cada alternativa
-                      </h4>
-                      <ul className="analysis-list">
-                        {cur.options.map((opt, oi) => {
-                          const isRight = oi === cur.answer
-                          const wasChosen = oi === chosen
-                          return (
-                            <li
-                              key={oi}
-                              className={`analysis-item ${isRight ? 'is-correct' : 'is-wrong'} ${wasChosen ? 'is-chosen' : ''}`}
-                            >
-                              <div className="analysis-item__head">
-                                {isRight ? (
-                                  <CheckCircle2 size={18} className="icon-ok" />
-                                ) : (
-                                  <XCircle size={18} className="icon-err" />
-                                )}
-                                <strong>
-                                  {LETTERS[oi] || oi + 1}) <MathText text={String(opt).replace('\n', ': ')} />
-                                </strong>
-                                <span className="analysis-item__badge">
-                                  {isRight ? 'Correta' : wasChosen ? 'Sua escolha' : 'Errada'}
-                                </span>
-                              </div>
-                              <p className="analysis-item__reason">
-                                <MathText text={cur.optionReasons?.[oi] || ''} />
-                              </p>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    </div>
-
-                    {isWrong && confusion && (
-                      <div className="confusion-box">
-                        <h4 className="confusion-box__title">
-                          <HelpCircle size={18} /> O que você pode ter confundido
-                        </h4>
-                        <p className="confusion-box__text">
-                          <MathText text={confusion} />
-                        </p>
-                      </div>
-                    )}
-
-                    {isWrong && improvements.length > 0 && (
-                      <div className="improve-box">
-                        <h4 className="improve-box__title">
-                          <Target size={18} /> Pontos a melhorar
-                        </h4>
-                        <div className="improve-tags">
-                          {improvements.map((pt) => (
-                            <span key={pt} className="improve-tag">
-                              <MathText text={pt} />
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {canPracticeAlt && (
-                      <div className="alt-cta">
-                        <p className="alt-cta__text">
-                          <RefreshCw size={18} />
-                          {inAlt
-                            ? 'Errou de novo? Tente outra versão do mesmo exercício.'
-                            : 'Treine com uma versão alternativa deste exercício.'}
-                        </p>
-                        <button
-                          type="button"
-                          className="setup-start"
-                          onClick={() => setAltStep((st) => ({ ...st, [q.id]: nextAltIdx }))}
-                        >
-                          Versão {nextAltIdx + 1} de {altList.length} <ArrowRight size={18} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {showSketch && <SketchPad />}
               </section>
 
               <div className="quiz__nav-footer">

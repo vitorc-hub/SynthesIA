@@ -186,18 +186,59 @@ export async function getSubjectTopics(subjectId) {
   return { topics: data.topics, guides: data.guides ?? {} }
 }
 
-export async function getQuestions(subjectId, { level = '', topic = '', count = 10 } = {}) {
+export async function getQuestions(
+  subjectId,
+  { level = '', topic = '', count = 10, exclude = [], only = [], review = false } = {},
+) {
   const params = new URLSearchParams()
   if (level) params.set('level', level)
   if (topic) params.set('topic', topic)
   if (count) params.set('count', String(count))
+  if (review) params.set('review', 'true')
+  if (exclude.length > 0) params.set('exclude', exclude.join(','))
+  if (only.length > 0) params.set('only', only.join(','))
   const qs = params.toString() ? `?${params.toString()}` : ''
   const data = await request(
     `/api/subjects/${subjectId}/questions${qs}`,
     undefined,
     'Erro ao gerar questões.',
   )
-  return data.questions
+  return {
+    questions: data.questions || [],
+    totalMatching: data.totalMatching ?? (data.questions ? data.questions.length : 0),
+  }
+}
+
+const COMPLETED_PREFIX = 'synthesia_completed_'
+
+export function getCompletedQuestions(username, subjectId) {
+  try {
+    const raw = localStorage.getItem(`${COMPLETED_PREFIX}${username || 'anon'}_${subjectId}`)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+export function markQuestionCompleted(username, subjectId, questionKey, meta = {}) {
+  if (!questionKey) return getCompletedQuestions(username, subjectId)
+  const current = getCompletedQuestions(username, subjectId)
+  const updated = {
+    ...current,
+    [questionKey]: {
+      topic: meta.topic || '',
+      level: meta.level || '',
+      correct: Boolean(meta.correct),
+      at: Date.now(),
+    },
+  }
+  try {
+    localStorage.setItem(`${COMPLETED_PREFIX}${username || 'anon'}_${subjectId}`, JSON.stringify(updated))
+  } catch {
+    /* ignore */
+  }
+  return updated
 }
 
 const STATS_PREFIX = 'synthesia_quiz_stats_'
