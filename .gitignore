@@ -5,4 +5,7 @@ dist
 .env
 .last-page.json
 .synthesia-data.json
-uploads
+uploads/*
+!uploads/*/
+uploads/*/*
+!uploads/*/questoes.json
